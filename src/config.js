@@ -14,7 +14,9 @@ export const CLOUD_ENABLED =
   SUPABASE_URL.startsWith('https://') &&
   SUPABASE_ANON_KEY.startsWith('eyJ');
 
-// Hosted MCP (Render) — used by Settings UI and client docs
-export const MCP_HOSTED_URL = 'https://roy-s-digital-library.onrender.com';
-export const MCP_ENDPOINT = MCP_HOSTED_URL + '/mcp';
+// Hosted MCP (Render) — used by Settings UI and client docs.
+// Override at runtime with localStorage.setItem('roys_mcp_endpoint', 'https://.../mcp')
+const _mcpOverride = (typeof localStorage !== 'undefined' && localStorage.getItem('roys_mcp_endpoint')) || '';
+export const MCP_HOSTED_URL = 'https://roys-s-digital-library-mcp.onrender.com';
+export const MCP_ENDPOINT = _mcpOverride || (MCP_HOSTED_URL + '/mcp');
 

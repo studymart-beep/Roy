@@ -101,7 +101,9 @@ function safeSourceUrl(value) {
 
 const ITEM_TYPES = [
   { id: 'prompt', label: 'Prompt' },
+  { id: 'memory', label: 'Memory' },
   { id: 'research', label: 'Research' },
+  { id: 'report', label: 'Report' },
   { id: 'strategy', label: 'Strategy' },
   { id: 'idea', label: 'Idea' },
   { id: 'note', label: 'Note' },
@@ -752,12 +754,12 @@ async function renderHome() {
         ${sortControlHtml(sortMode)}${favs.length ? `<div class="section-title">Favorites</div><div class="prompts-grid">${favs.map(p => p.itemType ? renderLibraryCard(p) : renderPromptCard(p)).join('')}</div>` : ''}
         ${recent.length ? `<div class="section-title">Recent activity</div><div class="prompts-grid">${recent.map(p => p.itemType ? renderLibraryCard(p) : renderPromptCard(p)).join('')}</div>` : ''}
         ${homeImages.length ? `<div class="section-title">Images (${homeImages.length})</div>
-          <div class="images-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin-bottom:20px;">
+          <div class="images-grid">
             ${homeImages.map(img => {
               const src = img.dataUrl || img.publicUrl || '';
-              return `<div class="image-card" data-image-id="${img.id}" style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;overflow:hidden;">
-                ${src ? `<img src="${String(src).replace(/"/g, '&quot;')}" alt="${escapeHtml(img.name || 'image')}" style="width:100%;height:100px;object-fit:cover;display:block;"/>` : '<div style="height:100px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:11px;padding:8px;text-align:center;">Synced image — open folder to load</div>'}
-                <div style="padding:6px 8px;font-size:11px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(img.name || 'Image')}</div>
+              return `<div class="image-card" data-image-id="${img.id}">
+                ${src ? `<img src="${String(src).replace(/"/g, '&quot;')}" alt="${escapeHtml(img.name || 'image')}" loading="lazy" />` : '<div class="image-placeholder">Synced image — open folder to load</div>'}
+                <div class="image-card-name">${escapeHtml(img.name || 'Image')}</div>
               </div>`;
             }).join('')}
           </div>` : ''}
@@ -879,12 +881,12 @@ async function renderFolderView() {
     ${prompts.length ? `<div class="section-title">Prompts (${prompts.length})</div><div class="prompts-grid">${prompts.map(p => renderPromptCard(p)).join('')}</div>` : ''}
     ${libItems.length ? `<div class="section-title">Library (${libItems.length})</div><div class="prompts-grid">${libItems.map(i => renderLibraryCard(i)).join('')}</div>` : ''}
     ${images.length ? `<div class="section-title">Images (${images.length})</div>
-      <div class="images-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:20px;">
+      <div class="images-grid">
         ${images.map(img => {
           const src = img.dataUrl || img.publicUrl || '';
-          return `<div class="image-card" data-image-id="${img.id}" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;">
-            ${src ? `<img src="${src.replace(/"/g, '&quot;')}" alt="${escapeHtml(img.name || 'image')}" style="width:100%;height:120px;object-fit:cover;display:block;"/>` : '<div style="height:120px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:12px;">No preview</div>'}
-            <div style="padding:8px 10px;font-size:12px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(img.name || 'Image')}</div>
+          return `<div class="image-card" data-image-id="${img.id}">
+            ${src ? `<img src="${String(src).replace(/"/g, '&quot;')}" alt="${escapeHtml(img.name || 'image')}" loading="lazy" />` : '<div class="image-placeholder">No preview</div>'}
+            <div class="image-card-name">${escapeHtml(img.name || 'Image')}</div>
           </div>`;
         }).join('')}
       </div>` : ''}
@@ -902,13 +904,17 @@ async function renderFolderView() {
 }
 
 async function renderFavorites() {
-  const favs = await getFavorites();
+  const [promptFavs, libItems] = await Promise.all([getFavorites(), getAllLibraryItems()]);
+  const libFavs = libItems.filter(i => i.isFavorite);
+  const favs = [...promptFavs.map(p => ({...p,_kind:'prompt'})), ...libFavs.map(i=>({...i,_kind:'library'}))]
+    .sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
   const main = $('#main');
   main.innerHTML = `
     <div class="section-title">Favorites (${favs.length})</div>
-    ${favs.length === 0 ? `<div class="empty-state"><h3>No favorites yet</h3><p>Star prompts you use often for quick access</p></div>` : `<div class="prompts-grid">${favs.map(p => renderPromptCard(p)).join('')}</div>`}
+    ${favs.length === 0 ? `<div class="empty-state"><h3>No favorites yet</h3><p>Star prompts, memories, and research you use often for quick access.</p></div>` : `<div class="prompts-grid">${favs.map(p => p._kind==='library' ? renderLibraryCard(p) : renderPromptCard(p)).join('')}</div>`}
   `;
   bindPromptCards();
+  bindLibraryCards();
 }
 
 async function renderTags() {
@@ -945,6 +951,95 @@ async function renderTags() {
   });
 }
 
+
+async function renderExplore() {
+  const [prompts, libItems, folders] = await Promise.all([getAllPrompts(), getAllLibraryItems(), getAllFolders()]);
+  const all = [
+    ...prompts.map(p => ({ ...p, _kind: 'prompt', _type: 'prompt', _title: p.title || '', _content: p.content || '', _tags: p.tags || [], _updatedAt: p.updatedAt || 0 })),
+    ...libItems.map(i => ({ ...i, _kind: 'library', _type: i.itemType || 'note', _title: i.title || '', _content: i.content || '', _tags: i.tags || [], _updatedAt: i.updatedAt || 0 })),
+  ].sort((a,b) => (b._updatedAt||0)-(a._updatedAt||0));
+
+  const typeCounts = all.reduce((acc, it) => { acc[it._type] = (acc[it._type]||0)+1; return acc; }, {});
+  const selectedType = state.exploreType || 'all';
+  const q = (state.exploreQuery || '').trim().toLowerCase();
+  const filtered = all.filter(it => {
+    if (selectedType !== 'all' && it._type !== selectedType) return false;
+    if (!q) return true;
+    const hay = [it._title, it._content, (it._tags||[]).join(' '), it._type, it.notes || '', it.sourceUrl || ''].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+
+  // Tag cloud (from both prompts and library items)
+  const tagMap = {};
+  for (const it of all) for (const t of (it._tags || [])) tagMap[t] = (tagMap[t] || 0) + 1;
+  const tags = Object.entries(tagMap).sort((a,b)=>b[1]-a[1]).slice(0, 30);
+
+  const typeFilters = [
+    ['all','All', all.length],
+    ['prompt','Prompts', typeCounts.prompt||0],
+    ['memory','Memories', typeCounts.memory||0],
+    ['research','Research', typeCounts.research||0],
+    ['report','Reports', typeCounts.report||0],
+    ['strategy','Strategy', typeCounts.strategy||0],
+    ['note','Notes', typeCounts.note||0],
+    ['idea','Ideas', typeCounts.idea||0],
+  ].filter(([id,,c]) => id === 'all' || c > 0 || ['memory','research','report','note'].includes(id));
+
+  const main = $('#main');
+  main.innerHTML = `
+    <div class="hero">
+      <h1>Explore Knowledge</h1>
+      <p>Search memories, research, prompts, and notes across your library.</p>
+    </div>
+
+    <div class="form-group" style="margin-bottom:10px;">
+      <input id="explore-search" type="search" placeholder="Search by title, content, tag, or source…" value="${escapeHtml(state.exploreQuery || '')}" />
+    </div>
+
+    <div class="filter-bar" id="explore-filters">
+      ${typeFilters.map(([id,label,count]) => `
+        <button class="filter-chip ${selectedType===id?'active':''}" data-type="${id}">${label}<span class="count">${count}</span></button>
+      `).join('')}
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="k">Items</div><div class="v">${all.length}</div><div class="s">Total knowledge objects</div></div>
+      <div class="kpi-card"><div class="k">Memories</div><div class="v">${typeCounts.memory||0}</div><div class="s">Saved for AI reuse</div></div>
+      <div class="kpi-card"><div class="k">Research</div><div class="v">${(typeCounts.research||0) + (typeCounts.report||0)}</div><div class="s">Research + reports</div></div>
+      <div class="kpi-card"><div class="k">Folders</div><div class="v">${Math.max(0, folders.filter(f=>f.id!=='root').length)}</div><div class="s">Organization</div></div>
+    </div>
+
+    <div class="inline-actions">
+      <button class="btn btn-primary" id="explore-new-memory">+ Memory</button>
+      <button class="btn btn-secondary" id="explore-new-research">+ Research</button>
+      <button class="btn btn-secondary" id="explore-new-note">+ Note</button>
+    </div>
+
+    ${tags.length ? `<div class="section-title">Tags</div><div style="padding:4px 0 8px;">${tags.map(([tag,count]) => `<button class="tag-chip" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)} <span class="tag-count">${count}</span></button>`).join('')}</div>` : ''}
+
+    <div class="section-title">Results (${filtered.length})</div>
+    ${filtered.length === 0 ? `<div class="empty-state"><h3>No matching items</h3><p>Try a different filter, or create a memory/research note for your AI assistants to reuse.</p></div>` : `<div class="prompts-grid">${filtered.slice(0, 80).map(it => it._kind === 'prompt' ? renderPromptCard(it) : renderLibraryCard(it)).join('')}</div>`}
+  `;
+
+  $('#explore-search')?.addEventListener('input', (e) => {
+    state.exploreQuery = e.target.value;
+    clearTimeout(window.__exploreTimer);
+    window.__exploreTimer = setTimeout(() => renderExplore(), 180);
+  });
+  $all('#explore-filters .filter-chip').forEach(btn => btn.addEventListener('click', () => {
+    state.exploreType = btn.dataset.type;
+    renderExplore();
+  }));
+  $all('[data-tag]').forEach(el => el.addEventListener('click', () => {
+    state.exploreQuery = el.dataset.tag;
+    renderExplore();
+  }));
+  $('#explore-new-memory')?.addEventListener('click', () => openLibraryEditor(null, 'memory'));
+  $('#explore-new-research')?.addEventListener('click', () => openMarketResearchModal());
+  $('#explore-new-note')?.addEventListener('click', () => openLibraryEditor(null, 'note'));
+  bindPromptCards();
+  bindLibraryCards();
+}
 function renderSettings() {
   const { status, error, pending } = getSyncStatus();
   let effectiveStatus = status;
@@ -1040,10 +1135,12 @@ function renderSettings() {
         <span class="settings-label">How to connect (ChatGPT / Claude / Cursor)</span>
         <span class="settings-value" style="white-space:normal;line-height:1.45;">
           <strong>Hosted MCP (recommended)</strong><br>
-          Endpoint: <code>https://roy-s-digital-library.onrender.com/mcp</code><br>
+          Endpoint: <code id="mcp-endpoint-label">loading…</code><br>
           1. Add that URL as a remote / custom MCP connector<br>
           2. Complete OAuth sign-in when prompted<br>
-          3. Use tools like search_library, create_library_item<br><br>
+          3. Use tools like search_library, create_library_item, save_memory, start_market_research<br><br>
+          <strong>REST API (custom apps/agents)</strong><br>
+          Same host: <code>/api/*</code> (Bearer Supabase access token)<br><br>
           <strong>Local stdio (optional)</strong><br>
           Copy access token → ROYS_ACCESS_TOKEN → run mcp-server/index.js<br>
           Token expires with session. Never share it.
@@ -1060,14 +1157,22 @@ function renderSettings() {
     </div>
   `;
 
+  // Populate endpoint label
+  (async () => {
+    try {
+      const { MCP_ENDPOINT } = await import('./config.js');
+      const el = document.getElementById('mcp-endpoint-label');
+      if (el) el.textContent = MCP_ENDPOINT;
+    } catch (_) {}
+  })();
+
   $('#copy-mcp-url')?.addEventListener('click', async () => {
     try {
       const { MCP_ENDPOINT } = await import('./config.js');
-      await copyText(MCP_ENDPOINT || 'https://roy-s-digital-library.onrender.com/mcp');
+      await copyText(MCP_ENDPOINT);
       toast('✓ MCP endpoint copied');
     } catch (e) {
-      await copyText('https://roy-s-digital-library.onrender.com/mcp');
-      toast('✓ MCP endpoint copied');
+      toast('Could not copy MCP endpoint');
     }
   });
 
@@ -1720,21 +1825,23 @@ function openQuickAdd() {
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
         New Prompt
       </button>
-      <button class="action-item" data-action="new-research">Research</button>
+      <button class="action-item" data-action="new-memory">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2z"/><path d="M9 21h6"/></svg>
+        Memory (for AI reuse)
+      </button>
+      <button class="action-item" data-action="new-market-research">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg>
+        Market Research Report
+      </button>
+      <button class="action-item" data-action="new-research">Research Note</button>
       <button class="action-item" data-action="new-strategy">Strategy</button>
       <button class="action-item" data-action="new-idea">Idea</button>
       <button class="action-item" data-action="new-note">Note</button>
       <button class="action-item" data-action="new-resource">Resource</button>
       <button class="action-item" data-action="new-template">Template</button>
-      <button class="action-item" data-action="new-spreadsheet">
-        <span>📊</span> Spreadsheet
-      </button>
-      <button class="action-item" data-action="new-presentation">
-        <span>📑</span> Presentation
-      </button>
-      <button class="action-item" data-action="new-document">
-        <span>📄</span> Document
-      </button>
+      <button class="action-item" data-action="new-spreadsheet"><span>📊</span> Spreadsheet</button>
+      <button class="action-item" data-action="new-presentation"><span>📑</span> Presentation</button>
+      <button class="action-item" data-action="new-document"><span>📄</span> Document</button>
       <button class="action-item" data-action="add-image">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
         Add Image
@@ -1743,6 +1850,8 @@ function openQuickAdd() {
   `);
   $all('[data-action="new-folder"]').forEach(el => el.addEventListener('click', () => { closeModal(); openFolderEditor(); }));
   $all('[data-action="new-prompt"]').forEach(el => el.addEventListener('click', () => { closeModal(); openPromptEditor(); }));
+  $all('[data-action="new-memory"]').forEach(el => el.addEventListener('click', () => { closeModal(); openLibraryEditor(null, 'memory'); }));
+  $all('[data-action="new-market-research"]').forEach(el => el.addEventListener('click', () => { closeModal(); openMarketResearchModal(); }));
   $all('[data-action="new-research"]').forEach(el => el.addEventListener('click', () => { closeModal(); openLibraryEditor(null, 'research'); }));
   $all('[data-action="new-strategy"]').forEach(el => el.addEventListener('click', () => { closeModal(); openLibraryEditor(null, 'strategy'); }));
   $all('[data-action="new-idea"]').forEach(el => el.addEventListener('click', () => { closeModal(); openLibraryEditor(null, 'idea'); }));
@@ -2223,6 +2332,121 @@ async function openDocumentEditor(item = null) {
   });
 }
 
+
+async function openMarketResearchModal() {
+  const folders = await getAllFolders();
+  const folderOptions = folders.map(f => `<option value="${f.id}" ${f.id === state.currentFolderId ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('');
+  openModal(`
+    <div class="modal-title">New Market Research</div>
+    <div class="notice" style="margin-bottom:14px;">
+      Creates a structured research report in your library. Deep mode is default. Public web evidence can be added manually now; connector-based collection runs through MCP/REST tools.
+    </div>
+    <div class="form-group"><label>Research question / topic</label><input id="mr-query" placeholder="e.g. Best-selling digital planner niches on Etsy" /></div>
+    <div class="form-group"><label>Scope</label>
+      <select id="mr-scope">
+        <option value="market" selected>Market intelligence</option>
+        <option value="competitor">Competitor analysis</option>
+        <option value="product">Product research</option>
+        <option value="customer">Customer pain points / language</option>
+        <option value="trend">Trend discovery</option>
+      </select>
+    </div>
+    <div class="form-group"><label>Depth</label>
+      <select id="mr-depth">
+        <option value="deep" selected>Deep (default)</option>
+        <option value="standard">Standard</option>
+        <option value="quick">Quick</option>
+      </select>
+    </div>
+    <div class="form-group"><label>Target sources (comma separated)</label><input id="mr-sources" value="public web, Etsy, Gumroad, Shopify, Reddit, YouTube, X" /></div>
+    <div class="form-group"><label>Folder</label><select id="mr-folder">${folderOptions}</select></div>
+    <div class="form-group"><label>Initial evidence / notes (optional)</label><textarea id="mr-notes" placeholder="Paste URLs, observations, quotes, competitor names..." style="min-height:120px;"></textarea></div>
+    <div class="form-group"><label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text);">
+      <input type="checkbox" id="mr-save-raw" style="width:18px;height:18px;margin-top:2px;flex:0 0 auto;" />
+      <span>Save raw pasted evidence with this report (approval required). Leave unchecked to save only the structured report.</span>
+    </label></div>
+    <div class="btn-row">
+      <button class="btn btn-secondary" id="mr-cancel">Cancel</button>
+      <button class="btn btn-primary" id="mr-create">Create report</button>
+    </div>
+  `);
+  $('#mr-cancel').addEventListener('click', closeModal);
+  $('#mr-create').addEventListener('click', async () => {
+    const query = $('#mr-query').value.trim();
+    if (!query) return toast('Enter a research topic');
+    const scope = $('#mr-scope').value;
+    const depth = $('#mr-depth').value;
+    const folderId = $('#mr-folder').value;
+    const sources = $('#mr-sources').value.split(',').map(s=>s.trim()).filter(Boolean);
+    const notes = $('#mr-notes').value.trim();
+    const saveRaw = $('#mr-save-raw').checked;
+    const now = Date.now();
+    const report = {
+      id: uid(),
+      folderId,
+      itemType: 'research',
+      title: `Research: ${query}`.slice(0, 120),
+      content: [
+        `# Market Research Report`,
+        ``,
+        `## Query`,
+        query,
+        ``,
+        `## Scope`,
+        scope,
+        ``,
+        `## Depth`,
+        depth,
+        ``,
+        `## Sources (planned)`,
+        ...sources.map(s=>`- ${s}`),
+        ``,
+        `## Findings`,
+        `- (Add findings from MCP/REST research tools or manual analysis.)`,
+        ``,
+        `## Customer pain points / language`,
+        `- `,
+        ``,
+        `## Competitor / offer observations`,
+        `- `,
+        ``,
+        `## Gaps / opportunities`,
+        `- `,
+        ``,
+        `## Recommended next actions`,
+        `- `,
+        ``,
+        `## Evidence`,
+        saveRaw && notes ? notes : `(Raw evidence not saved automatically. Add approved evidence here.)`,
+        ``,
+        `## Audit`,
+        `- Created: ${new Date(now).toISOString()}`,
+        `- Status: draft`,
+        `- Confidence: mixed (label individual claims)`,
+      ].join('\n'),
+      tags: ['research', scope, depth].filter(Boolean),
+      notes: saveRaw ? '' : notes,
+      sourceUrl: '',
+      metadata: {
+        kind: 'market_research_report',
+        query, scope, depth, sources,
+        status: 'draft',
+        rawEvidenceSaved: !!saveRaw,
+        createdBy: 'pwa',
+        schemaVersion: 1,
+      },
+      isFavorite: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await saveLibraryItem(report);
+    closeModal();
+    toast('Research report created');
+    if (state.view === 'explore' || state.view === 'tags') renderExplore();
+    else if (state.view === 'folder') renderFolderView();
+    else renderHome();
+  });
+}
 async function openLibraryEditor(item = null, defaultType = 'note') {
   const isEdit = !!item;
   const folders = await getAllFolders();
@@ -2473,7 +2697,8 @@ async function render() {
     case 'home': await renderHome(); break;
     case 'folder': await renderFolderView(); break;
     case 'favorites': await renderFavorites(); break;
-    case 'tags': await renderTags(); break;
+    case 'explore': await renderExplore(); break;
+    case 'tags': await renderExplore(); break;
     case 'settings': renderSettings(); break;
   }
 }

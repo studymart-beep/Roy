@@ -4,7 +4,7 @@
  * Cache shell for offline. Never cache authenticated API responses
  * (Supabase requests are cross-origin and not matched here).
  */
-const CACHE = 'roys-v391';
+const CACHE = 'roys-v400';
 const SHELL = [
   './',
   './index.html',
