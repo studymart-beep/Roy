@@ -3,11 +3,12 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes, createHash } from 'crypto';
+import { runKnowledgeTool } from './knowledge.mjs';
 
 const ITEM_TYPES = new Set([
   'prompt', 'research', 'strategy', 'idea', 'note',
   'resource', 'template', 'experiment', 'product_asset',
-  'spreadsheet', 'document', 'presentation',
+  'spreadsheet', 'document', 'presentation', 'memory', 'report',
 ]);
 
 export const TOOL_SCOPES = {
@@ -34,6 +35,27 @@ export const TOOL_SCOPES = {
   create_document: 'library:write',
   update_document: 'library:write',
   get_document: 'library:read',
+  // Knowledge / memory engine
+  save_memory: 'library:write',
+  get_memory: 'library:read',
+  search_memories: 'library:read',
+  update_memory: 'library:write',
+  list_memories: 'library:read',
+  delete_memory: 'library:delete',
+  find_duplicate_knowledge: 'library:read',
+  consolidate_knowledge: 'library:write',
+  get_knowledge_history: 'library:read',
+  export_knowledge: 'library:read',
+  // Market intelligence
+  start_market_research: 'library:write',
+  get_market_research_report: 'library:read',
+  list_market_research_reports: 'library:read',
+  save_market_research_report: 'library:write',
+  add_research_evidence: 'library:write',
+  list_research_evidence: 'library:read',
+  competitor_analysis: 'library:write',
+  product_research: 'library:write',
+  market_intelligence: 'library:write',
 };
 
 export function makeError(code, message) {
@@ -182,6 +204,10 @@ export async function runTool(name, args, ctx) {
   delete a.userId;
   delete a.access_token;
   const userId = user.id;
+
+  // Memory / market intelligence tools are handled in knowledge.mjs
+  const knowledgeResult = await runKnowledgeTool(name, a, ctx);
+  if (knowledgeResult !== null && knowledgeResult !== undefined) return knowledgeResult;
 
   switch (name) {
 

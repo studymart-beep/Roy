@@ -2,7 +2,7 @@
 
 ## Supabase SQL (full order)
 
-Run in SQL Editor, in order, or paste `ALL_SCHEMAS.sql` once:
+Run in SQL Editor, in order, or paste `ALL_SCHEMAS.sql` once (then run v40 separately):
 
 1. schema.sql
 2. schema_share.sql
@@ -10,6 +10,7 @@ Run in SQL Editor, in order, or paste `ALL_SCHEMAS.sql` once:
 4. schema_v35_hardening.sql
 5. schema_v36_production.sql
 6. schema_v39_security.sql
+7. schema_v40_memory_research.sql (memory/report types + knowledge_versions + research_jobs + research_evidence)
 
 ## Frontend (Vercel)
 

@@ -161,7 +161,7 @@ async function toolContextFromAuth(identity) {
   return { sb, user, entitlement: { ...baseEnt, scopes } };
 }
 
-const DESTRUCTIVE_TOOLS = new Set(['delete_library_item', 'delete_folder']);
+const DESTRUCTIVE_TOOLS = new Set(['delete_library_item', 'delete_folder', 'delete_memory', 'consolidate_knowledge']);
 
 const TOOL_DESCRIPTIONS = {
   search_library: 'Search prompts, notes, research, spreadsheets and other library items',
@@ -187,6 +187,25 @@ const TOOL_DESCRIPTIONS = {
   create_document: 'Create a markdown/rich document the user can open and edit in the library',
   update_document: 'Update a document body by id',
   get_document: 'Get document content by id',
+  save_memory: 'Save a persistent memory (global or project-specific) for later AI retrieval',
+  get_memory: 'Get a memory by id',
+  search_memories: 'Search memories/knowledge by query, project, scope, or tag (keyword-ranked)',
+  update_memory: 'Update an existing memory and record a version snapshot',
+  list_memories: 'List recent memories (optionally filter by project/scope/tag)',
+  delete_memory: 'Soft-delete a memory',
+  find_duplicate_knowledge: 'Find likely duplicate knowledge items before saving/consolidating',
+  consolidate_knowledge: 'Merge source knowledge items into a target item and record history',
+  get_knowledge_history: 'Get version history for a knowledge item',
+  export_knowledge: 'Export knowledge/memories as JSON, JSONL, or Markdown',
+  start_market_research: 'Start a market research job (deep by default), collect public evidence, and save a structured report',
+  get_market_research_report: 'Get a saved market research report by id',
+  list_market_research_reports: 'List saved market research reports',
+  save_market_research_report: 'Save or store a structured market research report',
+  add_research_evidence: 'Save research evidence (requires approved=true; raw/bulk evidence needs explicit approval)',
+  list_research_evidence: 'List saved research evidence for a job/user',
+  competitor_analysis: 'Run competitor analysis (deep by default) and save a structured report',
+  product_research: 'Run product research (deep by default) and save a structured report',
+  market_intelligence: 'Run market intelligence research (deep by default) and save a structured report',
 };
 
 const TOOL_DEFS = Object.entries(TOOL_SCOPES).map(([name, scope]) => ({
@@ -436,6 +455,106 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { revoked: true }, reqId);
     }
 
+    // ── REST API (shares auth + tool services with MCP) ─────
+    if (url.pathname.startsWith('/api/')) {
+      if (url.pathname === '/api/health' && req.method === 'GET') {
+        return send(res, 200, { ok: true, service: 'roys-digital-library-api', version: '4.0.0' }, reqId);
+      }
+      const token = bearer(req);
+      let identity;
+      try {
+        identity = await resolveOAuthBearer(token, {
+          supabaseUrl: SUPABASE_URL,
+          supabaseAnonKey: SUPABASE_ANON_KEY,
+        });
+      } catch (err) {
+        if (err.code === 'UNAUTHORIZED') return unauthorized(res, reqId, err.message);
+        throw err;
+      }
+      rateLimit(`api:${identity.userId}`, 120);
+      const ctx = await toolContextFromAuth(identity);
+
+      // Generic tool execution
+      if (req.method === 'GET' && url.pathname === '/api/tools') {
+        return send(res, 200, { tools: TOOL_DEFS }, reqId);
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/tools/')) {
+        const name = decodeURIComponent(url.pathname.slice('/api/tools/'.length));
+        const args = await readBody(req);
+        const result = await runTool(name, args, ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+
+      // Convenience memory endpoints
+      if (url.pathname === '/api/memories' && req.method === 'GET') {
+        const result = await runTool('search_memories', Object.fromEntries(url.searchParams.entries()), ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname === '/api/memories' && req.method === 'POST') {
+        const body = await readBody(req);
+        const result = await runTool('save_memory', body, ctx);
+        return send(res, 201, { ok: true, result }, reqId);
+      }
+      if (url.pathname.startsWith('/api/memories/') && req.method === 'GET') {
+        const id = decodeURIComponent(url.pathname.slice('/api/memories/'.length));
+        const result = await runTool('get_memory', { id }, ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname.startsWith('/api/memories/') && (req.method === 'PATCH' || req.method === 'PUT')) {
+        const id = decodeURIComponent(url.pathname.slice('/api/memories/'.length));
+        const body = await readBody(req);
+        const result = await runTool('update_memory', { ...body, id }, ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname.startsWith('/api/memories/') && req.method === 'DELETE') {
+        const id = decodeURIComponent(url.pathname.slice('/api/memories/'.length));
+        const result = await runTool('delete_memory', { id }, ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+
+      // Knowledge search/export
+      if (url.pathname === '/api/knowledge/search' && req.method === 'GET') {
+        const result = await runTool('search_library', Object.fromEntries(url.searchParams.entries()), ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname === '/api/knowledge/export' && req.method === 'GET') {
+        const result = await runTool('export_knowledge', Object.fromEntries(url.searchParams.entries()), ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+
+      // Market research
+      if (url.pathname === '/api/research/start' && req.method === 'POST') {
+        const body = await readBody(req);
+        const result = await runTool('start_market_research', body, ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname === '/api/research/reports' && req.method === 'GET') {
+        const result = await runTool('list_market_research_reports', Object.fromEntries(url.searchParams.entries()), ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname === '/api/research/reports' && req.method === 'POST') {
+        const body = await readBody(req);
+        const result = await runTool('save_market_research_report', body, ctx);
+        return send(res, 201, { ok: true, result }, reqId);
+      }
+      if (url.pathname.startsWith('/api/research/reports/') && req.method === 'GET') {
+        const id = decodeURIComponent(url.pathname.slice('/api/research/reports/'.length));
+        const result = await runTool('get_market_research_report', { id }, ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname === '/api/research/evidence' && req.method === 'POST') {
+        const body = await readBody(req);
+        const result = await runTool('add_research_evidence', body, ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+      if (url.pathname === '/api/research/evidence' && req.method === 'GET') {
+        const result = await runTool('list_research_evidence', Object.fromEntries(url.searchParams.entries()), ctx);
+        return send(res, 200, { ok: true, result }, reqId);
+      }
+
+      return send(res, 404, { ok: false, error: 'NOT_FOUND', message: 'Unknown API route' }, reqId);
+    }
+
     // ── MCP Streamable HTTP ─────────────────────────────────
     // Primary: POST /mcp  (JSON-RPC initialize | tools/list | tools/call)
     // Legacy:  POST /mcp/rpc, POST /mcp/tools/:name
@@ -499,7 +618,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/') {
       const body = {
         name: "Roy's Digital Library MCP",
-        version: '3.9.1',
+        version: '4.0.0',
         status: IS_LOOPBACK_PUBLIC_URL ? 'misconfigured_public_url' : 'ok',
         oauth: `${PUBLIC_URL}/.well-known/oauth-authorization-server`,
         mcp: `${PUBLIC_URL}/mcp`,

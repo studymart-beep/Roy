@@ -504,3 +504,9 @@ function esc(s) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 }
+
+
+// Back-compat alias (tests/older callers)
+export async function resolveBearer(token, opts = {}) {
+  return resolveOAuthBearer(token, opts);
+}

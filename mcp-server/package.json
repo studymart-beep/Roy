@@ -1,6 +1,6 @@
 {
   "name": "roys-prompt-library-mcp",
-  "version": "3.9.1",
+  "version": "4.0.0",
   "description": "MCP server for Roy's Digital Library — user-scoped access to prompts, research, strategies, and folders",
   "type": "module",
   "bin": {

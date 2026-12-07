@@ -240,7 +240,7 @@ const TOOLS = Object.entries(TOOL_SCOPES).map(([name, scope]) => {
 
 // ── MCP server ────────────────────────────────────────────────
 const server = new Server(
-  { name: 'roys-prompt-library', version: '3.9.0' },
+  { name: 'roys-prompt-library', version: '4.0.0' },
   { capabilities: { tools: {} } }
 );
 
